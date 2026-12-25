@@ -611,6 +611,38 @@ def check_paper_container(cfg: PipelineConfig) -> CheckResult:
     )
 
 
+def check_formal_lean(host: Host, cfg: PipelineConfig) -> CheckResult | None:
+    """Check Lean 4 / Lake availability when ``investigation.formal.enabled`` is true."""
+    try:
+        formal_enabled = bool(cfg.investigation.get("formal.enabled"))
+    except KeyError:
+        return None
+    if not formal_enabled:
+        return None
+    if uses_docker(cfg):
+        return CheckResult(
+            "lean toolchain",
+            OK,
+            "formal mode enabled (expected in Docker image under /opt/elan/bin)",
+        )
+    from src.formal.toolchain import LeanToolchainError, probe_lean_toolchain
+
+    try:
+        elan_bin = cfg.investigation.get("formal.elan_bin")
+    except KeyError:
+        elan_bin = None
+    try:
+        info = probe_lean_toolchain(str(elan_bin) if elan_bin else None)
+    except LeanToolchainError as exc:
+        return CheckResult(
+            "lean toolchain",
+            FAIL,
+            str(exc),
+            hint="install elan/Lean 4 or set investigation.formal.elan_bin",
+        )
+    return CheckResult("lean toolchain", OK, f"{info.lean_version} ({info.lean_path})")
+
+
 def run_checks_for(host: Host, cfg: PipelineConfig) -> list[CheckResult]:
     results = [check_run_summary(cfg), check_paper_container(cfg)]
     if uses_docker(cfg):
@@ -624,6 +656,9 @@ def run_checks_for(host: Host, cfg: PipelineConfig) -> list[CheckResult]:
     results.append(check_required_gpus(host, cfg))
     if cfg.container.enabled:
         results.append(check_container_gpus(host, cfg))
+    lean_check = check_formal_lean(host, cfg)
+    if lean_check is not None:
+        results.append(lean_check)
     results.append(check_task_scaffold(host, cfg))
     return results
 

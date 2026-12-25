@@ -18,7 +18,7 @@ Target rubric bundle (`{{ACTIVE_RUBRICS_FILE}}`):
 ```json
 {{ACTIVE_RUBRICS_JSON}}
 ```
-
+{{FORMAL_VERIFICATION_SECTION}}
 # Required Work
 1. Create exactly one candidate at `{{RESULTS_DIR}}/program_1/` by cloning `{{RESULTS_DIR}}/program_0/`.
 2. Edit only `{{RESULTS_DIR}}/program_1/src/**` and `{{RESULTS_DIR}}/program_1/program_spec.toml` if needed.

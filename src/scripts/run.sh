@@ -1085,6 +1085,7 @@ extra = {
     "MAX_PROGRAM_EVALS_PER_ATTEMPT": max_program_evals_per_attempt,
     "WORKER_INDEX": str(worker_index),
     "PUBLIC_SEARCH_CONTRACT_SECTION": public_contract_section,
+    "FORMAL_VERIFICATION_SECTION": "",
     "GLOBAL_MEMORY_MD_FILE": relative_display_path(global_memory_md, base_dir=base_dir),
     "GLOBAL_MEMORY_JSONL_FILE": relative_display_path(global_memory_jsonl, base_dir=base_dir),
     "GLOBAL_MEMORY_RECENT_SUMMARY": summarize_jsonl_entries(
@@ -1096,6 +1097,52 @@ extra = {
     "OWN_CONCLUSIONS": own_conclusions_text,
     "OTHER_WORKERS_CONCLUSIONS": other_workers_conclusions_text,
 }
+
+try:
+    _idea_obj = json.loads(active_idea)
+except json.JSONDecodeError:
+    _idea_obj = {}
+_formal_spec = _idea_obj.get("formal_spec") if isinstance(_idea_obj, dict) else None
+if isinstance(_formal_spec, dict):
+    _fv_path = results_dir / "ideas" / idea_dir_name / "formal_verification.json"
+    _fv_data = None
+    if _fv_path.is_file():
+        try:
+            _fv_data = json.loads(_fv_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            _fv_data = None
+    _fv_lines = [
+        "",
+        "## Formally Verified Lean 4 Basis",
+        f"- Module: `{_formal_spec.get('module', 'unknown')}` (`{_formal_spec.get('source_file', '')}`)",
+        f"- Quantifier regime: `{_formal_spec.get('quantifier_regime', 'unknown')}`",
+    ]
+    if isinstance(_fv_data, dict):
+        _fv_lines.append(f"- Harness verification passed: `{_fv_data.get('passed')}`")
+        _axioms = _fv_data.get("axioms_by_theorem")
+        if isinstance(_axioms, dict) and _axioms:
+            _ax_summary = "; ".join(
+                f"`{k}`: [{', '.join(v) if v else 'no axioms'}]"
+                for k, v in list(_axioms.items())[:8]
+            )
+            _fv_lines.append(f"- Audited axioms: {_ax_summary}")
+    _theorems = _formal_spec.get("theorems") or []
+    if _theorems:
+        _fv_lines.append("- Verified theorems: " + ", ".join(f"`{t}`" for t in _theorems))
+    _assumptions = _formal_spec.get("assumptions") or []
+    if _assumptions:
+        _fv_lines.append("- Explicit assumptions: " + "; ".join(str(a) for a in _assumptions))
+    _predictions = _formal_spec.get("empirical_predictions") or []
+    if _predictions:
+        _fv_lines.append("- Empirical predictions to test: " + "; ".join(str(p) for p in _predictions))
+    _controls = _formal_spec.get("controls") or []
+    if _controls:
+        _fv_lines.append("- Controls / ablations: " + "; ".join(str(c) for c in _controls))
+    _gap = str(_formal_spec.get("modeling_gap_notes") or "").strip()
+    if _gap:
+        _fv_lines.append(f"- Modeling gap notes: {_gap}")
+    _fv_lines.append("")
+    extra["FORMAL_VERIFICATION_SECTION"] = "\n".join(_fv_lines)
 
 template = load_instructions(instruct_path, Path("."), Path("."), extra)
 print(template)

@@ -66,6 +66,19 @@ task_drafting:
   # Reuses its accepted design and staged scaffold; every validation gate runs again.
   resume_from: ""
 
+formal:
+  enabled: false
+  lean_toolchain: "leanprover/lean4:v4.37.1"
+  use_mathlib: false
+  library_name: "FormalTheory"
+  elan_bin: null
+  seed_dir: null
+  mathlib_cache_dir: null
+  verify_timeout_seconds: 300
+  require_axiom_audit: true
+  allow_sorry: false
+  reconcile_after_attempt: true
+
 paper:
   enabled: false
   profile: default

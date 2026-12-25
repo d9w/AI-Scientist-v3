@@ -505,6 +505,12 @@ def run_idea_generation(
     container_session_name: str | None = None,
     container_mount_root: Path | None = None,
     validation_feedback: str = "",
+    formal_enabled: bool = False,
+    formal_dir: Path | None = None,
+    formal_library_name: str = "FormalTheory",
+    formal_toolchain: str = "leanprover/lean4:v4.37.1",
+    formal_use_mathlib: bool = False,
+    formal_elan_bin: str | None = None,
     script_path: Path,
     popen_factory: PopenFactory,
     register_subprocess: RegisterFn,
@@ -544,6 +550,18 @@ def run_idea_generation(
     ]
     if harness_evaluated_attempts:
         cmd.append("--harness-evaluated-attempt")
+    if formal_enabled:
+        cmd.append("--formal-enabled")
+        if formal_dir is not None:
+            cmd.extend(["--formal-dir", str(formal_dir)])
+        if formal_library_name:
+            cmd.extend(["--formal-library-name", str(formal_library_name)])
+        if formal_toolchain:
+            cmd.extend(["--formal-toolchain", str(formal_toolchain)])
+        if formal_use_mathlib:
+            cmd.append("--formal-use-mathlib")
+        if formal_elan_bin:
+            cmd.extend(["--formal-elan-bin", str(formal_elan_bin)])
     if validation_feedback:
         cmd.extend(["--validation-feedback", sanitize_validation_feedback(validation_feedback)])
     if model:

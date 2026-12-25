@@ -30,6 +30,7 @@ from .config import (
     TaskDraftingConfig,
     VersioningConfig,
     InvestigationConfig,
+    FormalConfig,
     resolve_defaults,
     validate,
 )
@@ -207,6 +208,7 @@ _KNOWN_TOP_LEVEL_KEYS = {
     "paths",
     "execution",
     "task_drafting",
+    "formal",
     "paper",
     "container",
     "logging",
@@ -221,6 +223,7 @@ _GROUP_FIELDS: dict[str, set[str]] = {
         ("paths", PathsConfig),
         ("execution", ExecutionConfig),
         ("task_drafting", TaskDraftingConfig),
+        ("formal", FormalConfig),
         ("paper", PaperConfig),
         ("container", ContainerConfig),
         ("logging", LoggingConfig),
@@ -283,6 +286,7 @@ def _dict_to_config(d: dict) -> InvestigationConfig:
     paths_d = d.get("paths", {})
     execution_d = d.get("execution", {})
     task_drafting_d = d.get("task_drafting", {})
+    formal_d = d.get("formal", {})
     paper_d = d.get("paper", {})
     container_d = d.get("container", {})
     logging_d = d.get("logging", {})
@@ -372,6 +376,19 @@ def _dict_to_config(d: dict) -> InvestigationConfig:
             ),
             resume_from=str(task_drafting_d.get("resume_from") or ""),
         ),
+        formal=FormalConfig(
+            enabled=bool(formal_d.get("enabled", False)),
+            lean_toolchain=str(formal_d.get("lean_toolchain", "leanprover/lean4:v4.37.1")),
+            use_mathlib=bool(formal_d.get("use_mathlib", False)),
+            library_name=str(formal_d.get("library_name", "FormalTheory")),
+            elan_bin=_optional_str(formal_d.get("elan_bin")),
+            seed_dir=_optional_str(formal_d.get("seed_dir")),
+            mathlib_cache_dir=_optional_str(formal_d.get("mathlib_cache_dir")),
+            verify_timeout_seconds=int(formal_d.get("verify_timeout_seconds", 300)),
+            require_axiom_audit=bool(formal_d.get("require_axiom_audit", True)),
+            allow_sorry=bool(formal_d.get("allow_sorry", False)),
+            reconcile_after_attempt=bool(formal_d.get("reconcile_after_attempt", True)),
+        ),
         paper=PaperConfig(
             enabled=bool(paper_d.get("enabled", False)),
             profile=str(paper_d.get("profile", "default")),
@@ -419,6 +436,7 @@ _CONFIG_GROUPS: list[tuple[str, type]] = [
     ("agent", AgentConfig),
     ("paths", PathsConfig),
     ("execution", ExecutionConfig),
+    ("formal", FormalConfig),
     ("paper", PaperConfig),
     ("container", ContainerConfig),
     ("logging", LoggingConfig),

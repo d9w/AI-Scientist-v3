@@ -12,6 +12,11 @@ SKILLS_BY_STEP: dict[str, tuple[str, ...]] = {
         "create-idea",
         "memory-log",
     ),
+    "idea_formal": (
+        "create-idea",
+        "formal-ideation",
+        "memory-log",
+    ),
     "run": (
         "edit-program",
         "evaluate-program",

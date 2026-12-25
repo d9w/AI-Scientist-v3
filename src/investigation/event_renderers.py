@@ -102,6 +102,41 @@ class HumanRenderer:
                 + terminal_text(fields.get("idea_title") or fields.get("idea_id") or "unknown"),
                 f"  Target rubrics: {fields.get('target_rubric_count', 0)}",
             ]
+        if event == "formal_workspace_ready":
+            return [
+                self._styled(
+                    f"  Formal Lean workspace ready · {terminal_text(fields.get('library_name', 'FormalTheory'))}"
+                    f" ({terminal_text(fields.get('lean_toolchain', ''))})",
+                    "detail",
+                )
+            ]
+        if event == "formal_verification_passed":
+            theorems = fields.get("theorems") or []
+            count = len(theorems) if isinstance(theorems, list) else 0
+            return [
+                self._styled(
+                    f"  Lean verification: PASS · {terminal_text(fields.get('module', ''))}"
+                    f" ({count} theorem{'s' if count != 1 else ''})",
+                    "success",
+                )
+            ]
+        if event == "formal_verification_failed":
+            errors = fields.get("errors") or []
+            first = terminal_text(errors[0]) if isinstance(errors, list) and errors else "verification failed"
+            return [
+                self._styled(
+                    f"  Lean verification: FAIL · {terminal_text(fields.get('module', ''))} · {first}",
+                    "failure",
+                )
+            ]
+        if event == "formal_reconciliation":
+            return [
+                self._styled(
+                    f"  Formal reconciliation: {terminal_text(fields.get('verdict', 'unknown'))}"
+                    f" ({terminal_text(fields.get('module', ''))})",
+                    "score",
+                )
+            ]
         if event == "attempt_summary":
             return self._attempt_summary(fields)
         if event == "parallel_start":

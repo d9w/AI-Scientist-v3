@@ -187,7 +187,12 @@ def normalize_target_rubrics_payload(raw: Any) -> list[dict[str, Any]]:
     return normalize_target_rubrics(raw)
 
 
-def normalize_idea_bundle(raw: Any, cycle_index: int) -> dict[str, Any]:
+def normalize_idea_bundle(
+    raw: Any,
+    cycle_index: int,
+    *,
+    require_formal_spec: bool = False,
+) -> dict[str, Any]:
     """Normalize idea bundle."""
     if not isinstance(raw, dict):
         raise IdeaBundleValidationError("idea bundle must be a JSON object")
@@ -218,7 +223,7 @@ def normalize_idea_bundle(raw: Any, cycle_index: int) -> dict[str, Any]:
     if not isinstance(notes, str):
         notes = ""
 
-    return {
+    bundle: dict[str, Any] = {
         "idea_id": idea_id,
         "title": title.strip(),
         "hypothesis": hypothesis.strip(),
@@ -226,3 +231,14 @@ def normalize_idea_bundle(raw: Any, cycle_index: int) -> dict[str, Any]:
         "target_rubrics": target_rubrics,
         "notes_for_agent": notes.strip(),
     }
+
+    raw_formal_spec = raw.get("formal_spec")
+    if require_formal_spec or raw_formal_spec is not None:
+        from src.formal.spec import FormalSpecValidationError, normalize_formal_spec
+
+        try:
+            bundle["formal_spec"] = normalize_formal_spec(raw_formal_spec)
+        except FormalSpecValidationError as exc:
+            raise IdeaBundleValidationError(str(exc)) from exc
+
+    return bundle

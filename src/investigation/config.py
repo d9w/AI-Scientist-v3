@@ -223,6 +223,56 @@ class TaskDraftingConfig:
 
 
 @dataclass
+class FormalConfig:
+    """Opt-in Lean 4 formal ideation, verification gate, and reconciliation."""
+
+    enabled: bool = field(
+        default=False,
+        metadata={"help": "Enable Lean 4 formal ideation and verification before experiments"},
+    )
+    lean_toolchain: str = field(
+        default="leanprover/lean4:v4.37.1",
+        metadata={"help": "Pinned Lean 4 toolchain identifier"},
+    )
+    use_mathlib: bool = field(
+        default=False,
+        metadata={"help": "Require Mathlib matching lean_toolchain in greenfield formal workspaces"},
+    )
+    library_name: str = field(
+        default="FormalTheory",
+        metadata={"help": "Top-level Lean library name for greenfield formal workspaces"},
+    )
+    elan_bin: Optional[str] = field(
+        default=None,
+        metadata={"help": "Optional directory containing elan/lake/lean binaries"},
+    )
+    seed_dir: Optional[str] = field(
+        default=None,
+        metadata={"help": "Optional seed Lean project directory (overrides task_dir/formal)"},
+    )
+    mathlib_cache_dir: Optional[str] = field(
+        default=None,
+        metadata={"help": "Optional local .lake cache directory to reuse when use_mathlib=true"},
+    )
+    verify_timeout_seconds: int = field(
+        default=300,
+        metadata={"help": "Timeout in seconds for lake build and axiom audit commands"},
+    )
+    require_axiom_audit: bool = field(
+        default=True,
+        metadata={"help": "Verify #print axioms allows only standard Lean axioms"},
+    )
+    allow_sorry: bool = field(
+        default=False,
+        metadata={"help": "Allow sorry/admit/sorryAx in formal proofs (not recommended)"},
+    )
+    reconcile_after_attempt: bool = field(
+        default=True,
+        metadata={"help": "Reconcile empirical attempt outcomes against verified Lean hypotheses"},
+    )
+
+
+@dataclass
 class PaperConfig:
     enabled: bool = field(
         default=False,
@@ -372,6 +422,7 @@ class InvestigationConfig:
     paths: PathsConfig = field(default_factory=PathsConfig)
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
     task_drafting: TaskDraftingConfig = field(default_factory=TaskDraftingConfig)
+    formal: FormalConfig = field(default_factory=FormalConfig)
     paper: PaperConfig = field(default_factory=PaperConfig)
     container: ContainerConfig = field(default_factory=ContainerConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
@@ -557,6 +608,24 @@ def validate(cfg: InvestigationConfig) -> None:
         raise ConfigValidationError("execution.cycle_offset must be >= 0")
     if cfg.execution.total_cycles < 0:
         raise ConfigValidationError("execution.total_cycles must be >= 0")
+    if not str(cfg.formal.lean_toolchain).strip():
+        raise ConfigValidationError("formal.lean_toolchain must be non-empty")
+    from src.formal.spec import is_valid_library_name
+
+    if not is_valid_library_name(str(cfg.formal.library_name)):
+        raise ConfigValidationError(
+            "formal.library_name must match ^[A-Z][A-Za-z0-9_]*$, "
+            f"got {cfg.formal.library_name!r}"
+        )
+    if (
+        type(cfg.formal.verify_timeout_seconds) is not int
+        or cfg.formal.verify_timeout_seconds <= 0
+    ):
+        raise ConfigValidationError("formal.verify_timeout_seconds must be a positive integer")
+    if cfg.formal.enabled and cfg.execution.workers > 1:
+        raise ConfigValidationError(
+            "formal.enabled is currently supported only with execution.workers=1"
+        )
     if cfg.paper.profile not in VALID_PAPER_PROFILES:
         raise ConfigValidationError(
             f"paper.profile must be one of {VALID_PAPER_PROFILES}, got {cfg.paper.profile!r}"

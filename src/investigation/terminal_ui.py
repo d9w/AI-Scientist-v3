@@ -21,6 +21,7 @@ SPINNER_FRAMES = tuple("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 ERROR_SUFFIXES = ("_error", "_failed", "_warning")
 PROGRESS_LABELS = {
     "idea_generation": "Generating idea…",
+    "formal_verification": "Verifying Lean proofs…",
     "attempt": "Running experiment…",
     "task_draft": "Drafting task…",
     "paper_generation": "Generating paper…",

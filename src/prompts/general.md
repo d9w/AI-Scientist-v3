@@ -20,7 +20,7 @@ Target rubric bundle (`{{ACTIVE_RUBRICS_FILE}}`):
 ```json
 {{ACTIVE_RUBRICS_JSON}}
 ```
-
+{{FORMAL_VERIFICATION_SECTION}}
 # Overall Pipeline
 `edit-program -> evaluate-program -> verify-rubrics`
 

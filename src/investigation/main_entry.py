@@ -330,7 +330,12 @@ def run_main_flow(
         instruct_path = resolve_path(cfg.paths.instruct)
     else:
         instruct_path = default_instruction_path_fn(task_dir)
-    idea_instruct_path = default_idea_instruction_path_fn()
+    if cfg.formal.enabled:
+        from .defaults import default_formal_idea_instruction_path
+
+        idea_instruct_path = default_formal_idea_instruction_path()
+    else:
+        idea_instruct_path = default_idea_instruction_path_fn()
     draft_instruct_path = default_draft_instruction_path_fn()
     paper_instruct_path = (
         resolve_path(cfg.paths.paper_instruct)
@@ -838,6 +843,15 @@ def run_main_flow(
         "container.env_file": container_env_file,
         "container.session": container_session_name,
     }
+    if cfg.formal.enabled:
+        run_config_fields.update(
+            {
+                "formal.enabled": True,
+                "formal.library_name": cfg.formal.library_name,
+                "formal.lean_toolchain": cfg.formal.lean_toolchain,
+                "formal.use_mathlib": cfg.formal.use_mathlib,
+            }
+        )
 
     # Override seed program when provided (used by parallel pruning to start
     # new rounds from each worker's best program instead of the initial one).
@@ -1043,6 +1057,58 @@ def run_main_flow(
         )
         return 2
     write_hydra_snapshot(cfg, results_dir)
+    if cfg.formal.enabled:
+        from src.formal.toolchain import LeanToolchainError, probe_lean_toolchain
+        from src.formal.workspace import initialize_formal_workspace
+
+        if not containerize:
+            try:
+                toolchain_info = probe_lean_toolchain(cfg.formal.elan_bin)
+            except LeanToolchainError as exc:
+                log_event_fn(
+                    "config_error",
+                    reason="missing_lean_toolchain",
+                    error=str(exc),
+                )
+                return 2
+            log_event_fn(
+                "formal_toolchain_ready",
+                lean_version=toolchain_info.lean_version,
+                lake_version=toolchain_info.lake_version,
+                lean_path=str(toolchain_info.lean_path),
+                lake_path=str(toolchain_info.lake_path),
+            )
+        try:
+            formal_workspace = initialize_formal_workspace(
+                results_dir=results_dir,
+                task_dir=task_dir,
+                library_name=cfg.formal.library_name,
+                lean_toolchain=cfg.formal.lean_toolchain,
+                use_mathlib=cfg.formal.use_mathlib,
+                seed_dir=resolve_path(cfg.formal.seed_dir) if cfg.formal.seed_dir else None,
+                mathlib_cache_dir=(
+                    resolve_path(cfg.formal.mathlib_cache_dir)
+                    if cfg.formal.mathlib_cache_dir
+                    else None
+                ),
+                elan_bin=cfg.formal.elan_bin,
+                timeout_seconds=cfg.formal.verify_timeout_seconds,
+            )
+        except (FileNotFoundError, LeanToolchainError, OSError) as exc:
+            log_event_fn(
+                "config_error",
+                reason="formal_workspace_init_failed",
+                error=str(exc),
+            )
+            return 2
+        log_event_fn(
+            "formal_workspace_ready",
+            formal_dir=str(formal_workspace.root_dir),
+            library_name=formal_workspace.library_name,
+            lean_toolchain=formal_workspace.lean_toolchain,
+            use_mathlib=formal_workspace.use_mathlib,
+            seeded_from=str(formal_workspace.seeded_from) if formal_workspace.seeded_from else None,
+        )
     checkpoint_fn = _make_checkpoint_fn(cfg, results_dir, log_event_fn)
     checkpoint_fn(label="run start", phase="investigation", event="run_start")
     include_global_memory = results_dir == global_memory_dir

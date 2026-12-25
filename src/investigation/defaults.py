@@ -26,6 +26,11 @@ def default_idea_instruction_path() -> Path:
     return resolve_path(_repo_root() / "src" / "prompts" / "idea.md")
 
 
+def default_formal_idea_instruction_path() -> Path:
+    """Return default formal Lean idea instruction path."""
+    return resolve_path(_repo_root() / "src" / "prompts" / "idea_formal.md")
+
+
 def default_draft_instruction_path() -> Path:
     """Return default draft instruction path."""
     return resolve_path(_repo_root() / "src" / "prompts" / "draft_task.md")

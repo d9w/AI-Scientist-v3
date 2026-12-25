@@ -126,16 +126,32 @@ RUN npm install -g "autoillustrate@${AUTOILLUSTRATE_VERSION}" \
 ENV AUTOILLUSTRATE_CHROME=/usr/bin/chromium
 ENV VENV_PY=/opt/autoillustrate-venv/bin/python
 
+# Install elan and the pinned Lean 4 toolchain under /opt/elan so `lean` and
+# `lake` remain available even when container_agent.sh remaps HOME.
+ARG LEAN_TOOLCHAIN=leanprover/lean4:v4.37.1
+ENV ELAN_HOME=/opt/elan
+ENV PATH="/opt/elan/bin:${PATH}"
+RUN set -eux; \
+    curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+      -o /tmp/elan-init.sh; \
+    sh /tmp/elan-init.sh -y --no-modify-path --default-toolchain "${LEAN_TOOLCHAIN}"; \
+    rm -f /tmp/elan-init.sh; \
+    chmod -R a+rX /opt/elan; \
+    lean --version; \
+    lake --version
+
 RUN useradd -m -u 1000 agent \
     && chmod 755 /home/agent
 USER agent
-ENV PATH="/home/agent/.local/bin:${PATH}"
+ENV PATH="/home/agent/.local/bin:/opt/elan/bin:${PATH}"
 RUN test "$(autoillustrate --version)" = "$AUTOILLUSTRATE_VERSION" \
     && test -r "$AUTOILLUSTRATE_HOME/package.json" \
     && test -r "$AUTOILLUSTRATE_HOME/requirements.txt" \
     && test -r "$AUTOILLUSTRATE_HOME/prompts/phase1.md" \
     && test -r "$AUTOILLUSTRATE_HOME/scripts/compose.py" \
-    && test -r "$AUTOILLUSTRATE_HOME/assets/panel_geometry.py"
+    && test -r "$AUTOILLUSTRATE_HOME/assets/panel_geometry.py" \
+    && lean --version \
+    && lake --version
 RUN curl -fsSL https://cursor.com/install | bash
 WORKDIR /workspace
 

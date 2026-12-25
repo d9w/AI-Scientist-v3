@@ -53,6 +53,8 @@ TASK_COPY_EXCLUDE_DIRS: frozenset[str] = frozenset(
         ".tox",
         ".nox",
         ".venv",
+        ".lake",
+        "lake-packages",
         "node_modules",
         ".git",
     }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -86,6 +87,7 @@ def run_cycles_and_finalize(
     read_json_fn: Callable[[Path], dict[str, Any] | None],
     utc_now_fn: Callable[[], str],
     checkpoint_fn: Callable[..., None] = lambda **_kwargs: None,
+    verify_formal_idea_fn: Callable[..., Any] | None = None,
 ) -> int:
     """Execute campaign cycles and finalize optional paper output."""
     agent_model = resolve_agent_model(cfg.agent, cfg.agent.name)
@@ -189,8 +191,24 @@ def run_cycles_and_finalize(
         idea_bundle: dict[str, Any] | None = None
         idea_result: IdeaGenerationResult | None = None
         idea_workspace: Path | None = None
+        formal_verification: Any | None = None
+        formal_dir = results_dir / "formal"
         validation_feedback = ""
         for generation_attempt in range(1, cfg.execution.max_idea_generation_attempts + 1):
+            formal_snapshot: dict[str, bytes] | None = None
+            formal_kwargs: dict[str, Any] = {}
+            if cfg.formal.enabled:
+                from src.formal.workspace import snapshot_lean_sources
+
+                formal_snapshot = snapshot_lean_sources(formal_dir)
+                formal_kwargs = {
+                    "formal_enabled": True,
+                    "formal_dir": formal_dir,
+                    "formal_library_name": cfg.formal.library_name,
+                    "formal_toolchain": cfg.formal.lean_toolchain,
+                    "formal_use_mathlib": cfg.formal.use_mathlib,
+                    "formal_elan_bin": cfg.formal.elan_bin,
+                }
             idea_staging_dir = (
                 results_dir
                 / "_idea_generation"
@@ -230,6 +248,7 @@ def run_cycles_and_finalize(
                     container_env_file=container_env_file,
                     container_session_name=container_session_name,
                     container_mount_root=container_mount_root,
+                    **formal_kwargs,
                     **({"validation_feedback": validation_feedback} if validation_feedback else {}),
                 )
             except OSError as exc:
@@ -298,15 +317,104 @@ def run_cycles_and_finalize(
                         read_json_fn,
                         require_harness_verification=cfg.execution.harness_evaluated_attempts,
                         harness_incumbent_score=harness_incumbent_score,
+                        require_formal_spec=cfg.formal.enabled,
                     )
                 except IdeaArtifactsError as exc:
                     failure_reason = exc.reason
                     failure_detail = exc.detail
                     failure_path = exc.path
                     validation_feedback = sanitize_validation_feedback(str(exc))
+                    if cfg.formal.enabled and formal_snapshot is not None:
+                        from src.formal.workspace import restore_lean_sources
+
+                        restore_lean_sources(formal_dir, formal_snapshot)
                 else:
-                    idea_bundle = artifacts.bundle
-                    break
+                    if cfg.formal.enabled:
+                        from src.formal.verifier import (
+                            format_verification_feedback,
+                            verify_formal_idea,
+                        )
+                        from src.formal.workspace import (
+                            changed_lean_files,
+                            restore_lean_sources,
+                        )
+
+                        formal_spec = artifacts.bundle["formal_spec"]
+                        touched_files = (
+                            changed_lean_files(formal_dir, formal_snapshot)
+                            if formal_snapshot is not None
+                            else []
+                        )
+                        verifier = verify_formal_idea_fn or verify_formal_idea
+                        verify_started_at = log_step_start_fn(
+                            "formal_verification",
+                            cycle=cycle_idx,
+                            **cycle_position,
+                            generation_attempt=generation_attempt,
+                            module=formal_spec.get("module"),
+                        )
+                        verification = verifier(
+                            formal_dir=formal_dir,
+                            formal_spec=formal_spec,
+                            touched_files=touched_files,
+                            elan_bin=cfg.formal.elan_bin,
+                            timeout_seconds=cfg.formal.verify_timeout_seconds,
+                            require_axiom_audit=cfg.formal.require_axiom_audit,
+                            allow_sorry=cfg.formal.allow_sorry,
+                        )
+                        log_step_end_fn(
+                            "formal_verification",
+                            verify_started_at,
+                            cycle=cycle_idx,
+                            generation_attempt=generation_attempt,
+                            module=verification.module,
+                            passed=verification.passed,
+                            errors=len(verification.errors),
+                        )
+                        if not verification.passed:
+                            failed_src = formal_dir / str(formal_spec.get("source_file", ""))
+                            if failed_src.is_file() and not failed_src.is_symlink():
+                                idea_workspace.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(
+                                    failed_src,
+                                    idea_workspace / "failed_formal_source.lean",
+                                )
+                            if formal_snapshot is not None:
+                                restore_lean_sources(formal_dir, formal_snapshot)
+                            failure_reason = "formal_verification_failed"
+                            failure_detail = "; ".join(verification.errors[:4])
+                            failure_path = failed_src
+                            validation_feedback = sanitize_validation_feedback(
+                                format_verification_feedback(verification)
+                            )
+                            log_event_fn(
+                                "formal_verification_failed",
+                                cycle=cycle_idx,
+                                **cycle_position,
+                                generation_attempt=generation_attempt,
+                                module=verification.module,
+                                source_file=verification.source_file,
+                                errors=verification.errors,
+                                elapsed=format_elapsed_fn(verification.elapsed_seconds),
+                            )
+                        else:
+                            formal_verification = verification
+                            log_event_fn(
+                                "formal_verification_passed",
+                                cycle=cycle_idx,
+                                **cycle_position,
+                                generation_attempt=generation_attempt,
+                                module=verification.module,
+                                source_file=verification.source_file,
+                                theorems=verification.theorems,
+                                axioms_by_theorem=verification.axioms_by_theorem,
+                                elapsed=format_elapsed_fn(verification.elapsed_seconds),
+                            )
+                            idea_bundle = artifacts.bundle
+                            break
+                    else:
+                        idea_bundle = artifacts.bundle
+                        break
 
             failure_record = {
                 "timestamp": utc_now_fn(),
@@ -418,6 +526,11 @@ def run_cycles_and_finalize(
         rubrics_file = idea_dir / "target_rubrics.json"
         state_store.write_json(idea_file, idea_bundle)
         state_store.write_json(rubrics_file, idea_bundle["target_rubrics"])
+        if formal_verification is not None:
+            state_store.write_json(
+                idea_dir / "formal_verification.json",
+                formal_verification.to_dict(),
+            )
         canonical_idea_log_path = idea_dir / "idea_generation_wrapper_output.log"
         if idea_log_path.is_file():
             copy_output_log_no_follow(idea_log_path, canonical_idea_log_path)
@@ -761,6 +874,62 @@ def run_cycles_and_finalize(
                 cycle=cycle_idx,
                 attempts_used=attempt_number,
                 next_action="generate_new_idea",
+            )
+
+        if (
+            cfg.formal.enabled
+            and cfg.formal.reconcile_after_attempt
+            and formal_verification is not None
+            and isinstance(idea_bundle.get("formal_spec"), dict)
+        ):
+            from src.formal.reconcile import reconcile_attempt_with_formal
+
+            reconciliation = reconcile_attempt_with_formal(
+                formal_dir=formal_dir,
+                idea_dir=idea_dir,
+                cycle_index=cycle_idx,
+                idea_id=idea_id,
+                idea_title=idea_title,
+                attempt_id=attempt_id,
+                formal_spec=idea_bundle["formal_spec"],
+                verification=formal_verification,
+                attempt_status=attempt_status,
+                failure_reason=attempt_failure_reason,
+                combined_score=float(combined_score) if isinstance(combined_score, (int, float)) else None,
+                score_delta=score_delta,
+                correct=correct,
+                best_updated=best_updated,
+                timestamp=utc_now_fn(),
+                library_name=cfg.formal.library_name,
+                lean_toolchain=cfg.formal.lean_toolchain,
+                use_mathlib=cfg.formal.use_mathlib,
+            )
+            state_store.append_jsonl(
+                state_store.global_memory_jsonl_path(global_memory_dir),
+                {
+                    "timestamp": utc_now_fn(),
+                    "step": "formal_reconciliation",
+                    "scope": "attempt",
+                    "idea_id": idea_id,
+                    "attempt_id": attempt_id,
+                    "summary": reconciliation.summary,
+                    "evidence": (
+                        f"formal_verification.json + formal_reconciliation.json "
+                        f"({reconciliation.module})"
+                    ),
+                    "next_action": "update theory basis and generate next formal idea",
+                },
+            )
+            log_event_fn(
+                "formal_reconciliation",
+                cycle=cycle_idx,
+                **cycle_position,
+                idea_id=idea_id,
+                attempt_id=attempt_id,
+                module=reconciliation.module,
+                quantifier_regime=reconciliation.quantifier_regime,
+                verdict=reconciliation.reconciliation_verdict,
+                summary=reconciliation.summary,
             )
 
         log_event_fn(

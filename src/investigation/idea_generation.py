@@ -41,6 +41,7 @@ def load_idea_artifacts(
     *,
     require_harness_verification: bool = False,
     harness_incumbent_score: float | None = None,
+    require_formal_spec: bool = False,
 ) -> IdeaArtifacts:
     """Load and cross-check the required idea-generation outputs."""
     bundle_path = workspace / "idea_bundle.json"
@@ -53,7 +54,11 @@ def load_idea_artifacts(
     if not require_harness_verification:
         bundle_raw = without_target_rubric_verification(bundle_raw)
     try:
-        bundle = normalize_idea_bundle(bundle_raw, cycle_index)
+        bundle = normalize_idea_bundle(
+            bundle_raw,
+            cycle_index,
+            require_formal_spec=require_formal_spec,
+        )
     except IdeaBundleValidationError as exc:
         raise IdeaArtifactsError(
             "invalid_idea_bundle",

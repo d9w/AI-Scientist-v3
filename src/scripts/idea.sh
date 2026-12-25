@@ -137,6 +137,12 @@ CONTAINER_NETWORK="bridge"
 CONTAINER_AUTH_ROOT="$HOME"
 CONTAINER_ENV_FILE=""
 HARNESS_EVALUATED_ATTEMPT=0
+FORMAL_ENABLED=0
+FORMAL_DIR=""
+FORMAL_LIBRARY_NAME="FormalTheory"
+FORMAL_TOOLCHAIN="leanprover/lean4:v4.37.1"
+FORMAL_USE_MATHLIB=0
+FORMAL_ELAN_BIN=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -195,6 +201,30 @@ while [[ $# -gt 0 ]]; do
     --harness-evaluated-attempt|--harness-evaluated-attempts)
       HARNESS_EVALUATED_ATTEMPT=1
       shift
+      ;;
+    --formal-enabled)
+      FORMAL_ENABLED=1
+      shift
+      ;;
+    --formal-dir)
+      FORMAL_DIR="$2"
+      shift 2
+      ;;
+    --formal-library-name)
+      FORMAL_LIBRARY_NAME="$2"
+      shift 2
+      ;;
+    --formal-toolchain)
+      FORMAL_TOOLCHAIN="$2"
+      shift 2
+      ;;
+    --formal-use-mathlib)
+      FORMAL_USE_MATHLIB=1
+      shift
+      ;;
+    --formal-elan-bin)
+      FORMAL_ELAN_BIN="$2"
+      shift 2
       ;;
     --containerize)
       CONTAINERIZE=1
@@ -528,6 +558,17 @@ case "$AGENT" in
 esac
 
 FORMATTED_SKILLS_REL_DIR="$AGENT_CONFIG_DIR/skills"
+export FORMAL_ENABLED FORMAL_DIR FORMAL_LIBRARY_NAME FORMAL_TOOLCHAIN FORMAL_USE_MATHLIB FORMAL_ELAN_BIN
+if [ "$FORMAL_ENABLED" -eq 1 ]; then
+  if [ -n "$FORMAL_ELAN_BIN" ] && [ -d "$FORMAL_ELAN_BIN" ]; then
+    export PATH="$FORMAL_ELAN_BIN:$PATH"
+  elif [ -d "$HOME/.elan/bin" ]; then
+    export PATH="$HOME/.elan/bin:$PATH"
+  elif [ -d "/opt/elan/bin" ]; then
+    export PATH="/opt/elan/bin:$PATH"
+    export ELAN_HOME="${ELAN_HOME:-/opt/elan}"
+  fi
+fi
 (
   cd "$OUTPUT_DIR"
   "$PYTHON_BIN" - "$REPO_ROOT" "$FORMATTED_SKILLS_REL_DIR" "$RESULTS_DIR" "$CYCLE_INDEX" "$GLOBAL_MEMORY_DIR" "$CONCLUSIONS_DIR" "$WORKER_INDEX" "$HARNESS_EVALUATED_ATTEMPT" <<'PY'
@@ -559,7 +600,9 @@ from src.investigation.files import load_instructions, relative_display_path  # 
 skills_src = script_dir / "src" / "agents" / "skills"
 if not skills_src.is_dir():
     raise SystemExit(f"Missing skills directory: {skills_src}")
-selected_skills = skills_for_step("idea")
+selected_skills = skills_for_step(
+    "idea_formal" if __import__("os").environ.get("FORMAL_ENABLED") == "1" else "idea"
+)
 validate_skill_set(skills_src, selected_skills)
 
 recent_ideas = state_store.tail_jsonl(
@@ -691,6 +734,36 @@ extra = {
         )
     ),
 }
+
+if __import__("os").environ.get("FORMAL_ENABLED") == "1":
+    import os as _os
+    from src.formal.spec import suggested_cycle_module as _suggested_cycle_module
+
+    _formal_dir = Path(_os.environ.get("FORMAL_DIR") or (results_dir / "formal"))
+    _formal_lib = _os.environ.get("FORMAL_LIBRARY_NAME") or "FormalTheory"
+    _formal_tc = _os.environ.get("FORMAL_TOOLCHAIN") or "leanprover/lean4:v4.37.1"
+    _formal_mathlib = _os.environ.get("FORMAL_USE_MATHLIB") == "1"
+    _mod_name, _src_file = _suggested_cycle_module(_formal_lib, cycle_index)
+    _theory_state_path = _formal_dir / "THEORY_STATE.md"
+    _theory_state_text = (
+        _theory_state_path.read_text(encoding="utf-8", errors="replace").strip()
+        if _theory_state_path.is_file()
+        else "_No formal theory state recorded yet._"
+    )
+    extra.update(
+        {
+            "FORMAL_DIR": relative_display_path(_formal_dir, base_dir=base_dir),
+            "FORMAL_LIBRARY_NAME": _formal_lib,
+            "FORMAL_TOOLCHAIN": _formal_tc,
+            "FORMAL_USE_MATHLIB": "true" if _formal_mathlib else "false",
+            "FORMAL_MODULE_SUGGESTION": _mod_name,
+            "FORMAL_SOURCE_FILE_SUGGESTION": _src_file,
+            "FORMAL_THEORY_STATE_FILE": relative_display_path(
+                _theory_state_path, base_dir=base_dir
+            ),
+            "FORMAL_THEORY_STATE": _theory_state_text,
+        }
+    )
 
 for skill_name in selected_skills:
     src_dir = skills_src / skill_name
@@ -855,6 +928,36 @@ extra = {
         )
     ),
 }
+
+if __import__("os").environ.get("FORMAL_ENABLED") == "1":
+    import os as _os
+    from src.formal.spec import suggested_cycle_module as _suggested_cycle_module
+
+    _formal_dir = Path(_os.environ.get("FORMAL_DIR") or (results_dir / "formal"))
+    _formal_lib = _os.environ.get("FORMAL_LIBRARY_NAME") or "FormalTheory"
+    _formal_tc = _os.environ.get("FORMAL_TOOLCHAIN") or "leanprover/lean4:v4.37.1"
+    _formal_mathlib = _os.environ.get("FORMAL_USE_MATHLIB") == "1"
+    _mod_name, _src_file = _suggested_cycle_module(_formal_lib, cycle_index)
+    _theory_state_path = _formal_dir / "THEORY_STATE.md"
+    _theory_state_text = (
+        _theory_state_path.read_text(encoding="utf-8", errors="replace").strip()
+        if _theory_state_path.is_file()
+        else "_No formal theory state recorded yet._"
+    )
+    extra.update(
+        {
+            "FORMAL_DIR": relative_display_path(_formal_dir, base_dir=base_dir),
+            "FORMAL_LIBRARY_NAME": _formal_lib,
+            "FORMAL_TOOLCHAIN": _formal_tc,
+            "FORMAL_USE_MATHLIB": "true" if _formal_mathlib else "false",
+            "FORMAL_MODULE_SUGGESTION": _mod_name,
+            "FORMAL_SOURCE_FILE_SUGGESTION": _src_file,
+            "FORMAL_THEORY_STATE_FILE": relative_display_path(
+                _theory_state_path, base_dir=base_dir
+            ),
+            "FORMAL_THEORY_STATE": _theory_state_text,
+        }
+    )
 
 template = load_instructions(instruct_path, task_dir_display, results_dir_display, extra)
 print(template)
@@ -1137,7 +1240,12 @@ if not harness_evaluated_attempt:
     raw_rubrics = without_target_rubric_verification(raw_rubrics)
 
 try:
-    normalized_bundle = normalize_idea_bundle(raw_bundle, cycle_index)
+    _require_formal = __import__("os").environ.get("FORMAL_ENABLED") == "1"
+    normalized_bundle = normalize_idea_bundle(
+        raw_bundle,
+        cycle_index,
+        require_formal_spec=_require_formal,
+    )
     normalized_rubrics = normalize_target_rubrics_payload(raw_rubrics)
 except IdeaBundleValidationError as exc:
     raise SystemExit(f"Invalid idea artifacts: {exc}") from exc

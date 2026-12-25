@@ -194,6 +194,12 @@ def run_idea_generation(
     container_session_name: str | None = None,
     container_mount_root: Path | None = None,
     validation_feedback: str = "",
+    formal_enabled: bool = False,
+    formal_dir: Path | None = None,
+    formal_library_name: str = "FormalTheory",
+    formal_toolchain: str = "leanprover/lean4:v4.37.1",
+    formal_use_mathlib: bool = False,
+    formal_elan_bin: str | None = None,
 ) -> IdeaGenerationResult:
     """Run idea generation."""
     from src.investigation import script_runners
@@ -222,6 +228,12 @@ def run_idea_generation(
         container_session_name=container_session_name,
         container_mount_root=container_mount_root,
         validation_feedback=validation_feedback,
+        formal_enabled=formal_enabled,
+        formal_dir=formal_dir,
+        formal_library_name=formal_library_name,
+        formal_toolchain=formal_toolchain,
+        formal_use_mathlib=formal_use_mathlib,
+        formal_elan_bin=formal_elan_bin,
         script_path=resolve_path(Path(__file__).resolve().parents[2] / "src" / "scripts" / "idea.sh"),
         popen_factory=subprocess.Popen,
         register_subprocess=_register_active_subprocess,
